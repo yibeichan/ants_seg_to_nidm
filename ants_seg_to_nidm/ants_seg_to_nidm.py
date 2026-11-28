@@ -268,8 +268,36 @@ def select_acquisition(rows, acq_filenames, subjid):
     return sorted(set(chosen), key=str)
 
 
+#: nidm:softwareVersion (NIDM_0000122), the NIDM-Results term for the version
+#: of a software agent. Reused rather than minting an ants_ term: it is
+#: defined in the NIDM ontology PyNIDM already ships, and Constants.NIDM
+#: is the nidm: namespace in both PyNIDM lines.
+SOFTWARE_VERSION = Constants.NIDM["NIDM_0000122"]
+#: Name of the BIDS app recorded as the second software agent.
+APP_AGENT_TITLE = "ants-nidm_bidsapp"
+
+
+def _software_agent(nidmdoc, niiri, match, version):
+    """The agent to describe, reusing one from the input NIDM only if it can.
+
+    ``match`` is a ``(predicate, object)`` that identifies the software. With
+    no ``version`` any matching agent is reused, as before. With one, an agent
+    is reused only if it already carries exactly that version: giving a
+    version to an agent written by an earlier run would claim that run used
+    this version, and a second version on one agent would contradict the first.
+    """
+    candidates = list(nidmdoc.subjects(predicate=match[0], object=match[1]))
+    if version is None:
+        return candidates[0] if candidates else niiri[getUUID()]
+    literal = Literal(version, datatype=XSD.string)
+    for agent in candidates:
+        if (agent, SOFTWARE_VERSION, literal) in nidmdoc:
+            return agent
+    return niiri[getUUID()]
+
+
 def add_seg_data(nidmdoc,subjid,stats_entity_id, add_to_nidm=False, forceagent=False,
-                 acq_filename=None):
+                 acq_filename=None, ants_version=None, app_version=None):
     '''
     WIP: this function creates a NIDM file of brain volume data and if user supplied a NIDM-E file it will add brain volumes to the
     NIDM-E file for the matching subject ID
@@ -308,20 +336,34 @@ def add_seg_data(nidmdoc,subjid,stats_entity_id, add_to_nidm=False, forceagent=F
 
     #create software agent and associate with software activity
     #search and see if a software agent exists for this software, if so use it, if not create it
-    for software_uid in nidmdoc.subjects(predicate=Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE,object=URIRef(Constants.ANTS) ):
-        software_agent = software_uid
-        break
-    else:
-        software_agent = niiri[getUUID()]
+    software_agent = _software_agent(
+        nidmdoc, niiri, (Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE, URIRef(Constants.ANTS)),
+        ants_version)
     nidmdoc.add((software_agent,RDF.type,Constants.PROV['Agent']))
     neuro_soft=Namespace(Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE)
     nidmdoc.add((software_agent,Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE,URIRef(Constants.ANTS)))
     nidmdoc.add((software_agent,RDF.type,Constants.PROV["SoftwareAgent"]))
+    if ants_version is not None:
+        nidmdoc.add((software_agent,SOFTWARE_VERSION,Literal(ants_version, datatype=XSD.string)))
     association_bnode = BNode()
     nidmdoc.add((software_activity,Constants.PROV['qualifiedAssociation'],association_bnode))
     nidmdoc.add((association_bnode,RDF.type,Constants.PROV['Association']))
     nidmdoc.add((association_bnode,Constants.PROV['hadRole'],Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE))
     nidmdoc.add((association_bnode,Constants.PROV['agent'],software_agent))
+
+    # the BIDS app that ran ANTs, as its own software agent with its version
+    if app_version is not None:
+        app_agent = _software_agent(
+            nidmdoc, niiri, (Constants.DCT["title"], Literal(APP_AGENT_TITLE, datatype=XSD.string)),
+            app_version)
+        nidmdoc.add((app_agent,RDF.type,Constants.PROV['Agent']))
+        nidmdoc.add((app_agent,RDF.type,Constants.PROV['SoftwareAgent']))
+        nidmdoc.add((app_agent,Constants.DCT["title"],Literal(APP_AGENT_TITLE, datatype=XSD.string)))
+        nidmdoc.add((app_agent,SOFTWARE_VERSION,Literal(app_version, datatype=XSD.string)))
+        app_association = BNode()
+        nidmdoc.add((software_activity,Constants.PROV['qualifiedAssociation'],app_association))
+        nidmdoc.add((app_association,RDF.type,Constants.PROV['Association']))
+        nidmdoc.add((app_association,Constants.PROV['agent'],app_agent))
 
     if not add_to_nidm:
 
@@ -450,6 +492,14 @@ def main():
                              'the subject\'s anatomical acquisitions, and left unlinked otherwise. '
                              'Without it the stats are linked only when the subject has a single '
                              'anatomical acquisition.')
+    parser.add_argument('--ants-version', dest='ants_version', required=False, default=None,
+                        help='Version of ANTs (or ANTsPy) that computed the stats. Recorded as '
+                             'nidm:softwareVersion on the ANTs software agent. Nothing is recorded '
+                             'without it.')
+    parser.add_argument('--app-version', dest='app_version', required=False, default=None,
+                        help='Version of the BIDS app that ran ANTs. When given, the app is '
+                             'recorded as a second software agent (dct:title ants-nidm_bidsapp) '
+                             'carrying nidm:softwareVersion, associated with the stats activity.')
     args = parser.parse_args()
     if args.acq_filename and not args.nidm_file:
         parser.error("-acq_filename requires -n/--nidm")
@@ -561,7 +611,8 @@ def main():
         # print(nidmdoc.serializeTurtle())
 
         # add seg data to new NIDM file
-        add_seg_data(nidmdoc=nidmdoc,subjid=args.subjid,stats_entity_id=e.identifier)
+        add_seg_data(nidmdoc=nidmdoc,subjid=args.subjid,stats_entity_id=e.identifier,
+                     ants_version=args.ants_version, app_version=args.app_version)
 
         #serialize NIDM file
         print("Writing NIDM file...")
@@ -593,7 +644,8 @@ def main():
         try:
             add_seg_data(nidmdoc=nidmdoc,subjid=args.subjid,stats_entity_id=e.identifier,
                          add_to_nidm=True, forceagent=args.forcenidm is not False,
-                         acq_filename=args.acq_filename)
+                         acq_filename=args.acq_filename,
+                         ants_version=args.ants_version, app_version=args.app_version)
         except SubjectLookupError as err:
             print("ERROR: %s" % err, file=sys.stderr)
             sys.exit(1)

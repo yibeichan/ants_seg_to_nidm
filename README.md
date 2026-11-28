@@ -30,3 +30,17 @@ matter, so it is not a brain volume.
 The meaning of `BVOL` changed: in outputs of ants-nidm 0.1.0, the `BVOL`
 value was the label sum (what is now `LABELVOL`), while `ants_000002` now
 describes the mask volume. Read `BVOL` from those outputs as a label sum.
+
+## Software versions
+
+`--ants-version` and `--app-version` record which software produced the
+stats. The ANTs software agent (`nidm:NIDM_0000122` `nidm:softwareVersion`, an
+`xsd:string`) carries the ANTs version; `--app-version` adds a second
+`prov:SoftwareAgent` (`dct:title "ants-nidm_bidsapp"`) with its own version,
+associated with the same stats activity. Without an option nothing is written
+for it.
+
+An ANTs or app agent already in the input NIDM is reused only when it carries
+exactly the version given (or, with no version given, as before). Otherwise a
+new agent is written, so the version of an earlier run is never changed and an
+agent never carries two versions.
