@@ -40,7 +40,9 @@ with `rdfs:label` and `schema:name` (the name) and `schema:softwareVersion`
 is linked to the stats activity with `prov:wasAssociatedWith`. The ANTs
 agent also has the qualified association with
 `prov:hadRole nidm:NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE`; it is the only agent
-with that role, and the other agents get no qualified association. `--ants-version` goes on the existing `nidm:ANTS`
+with that role. The other agents get no qualified association.
+
+`--ants-version` goes on the existing `nidm:ANTS`
 agent, named "ANTs", and is meant for the version of the ANTs binaries. Every
 `--software-version` is an agent of its own, for example `ANTsPy=0.6.1`,
 `FireANTs=1.5.0` or `ants-nidm_bidsapp=0.2.3`. `nidm:NIDM_0000122` is not
