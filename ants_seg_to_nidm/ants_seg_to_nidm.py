@@ -404,11 +404,8 @@ def add_seg_data(nidmdoc,subjid,stats_entity_id, add_to_nidm=False, forceagent=F
             continue
         agent = _software_agent(nidmdoc, niiri, version, name=name)
         _describe_software(nidmdoc, agent, name, version)
-        extra_association = BNode()
-        nidmdoc.add((software_activity,Constants.PROV['qualifiedAssociation'],extra_association))
-        nidmdoc.add((extra_association,RDF.type,Constants.PROV['Association']))
-        nidmdoc.add((extra_association,Constants.PROV['hadRole'],Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE))
-        nidmdoc.add((extra_association,Constants.PROV['agent'],agent))
+        # plain prov:wasAssociatedWith only: the NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE role
+        # belongs to the ANTs agent alone, so no role-less qualified association is written
         nidmdoc.add((software_activity,Constants.PROV['wasAssociatedWith'],agent))
 
     if not add_to_nidm:

@@ -20,6 +20,8 @@ NEURO_SOFT = URIRef(str(Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE))
 SOFTWARE_AGENT = URIRef("http://www.w3.org/ns/prov#SoftwareAgent")
 QUALIFIED = URIRef("http://www.w3.org/ns/prov#qualifiedAssociation")
 PROV_AGENT = URIRef("http://www.w3.org/ns/prov#agent")
+HAD_ROLE = URIRef("http://www.w3.org/ns/prov#hadRole")
+WAS_ASSOCIATED_WITH = URIRef("http://www.w3.org/ns/prov#wasAssociatedWith")
 NIDM_SOFTWARE_VERSION_0122 = URIRef("http://purl.org/nidash/nidm#NIDM_0000122")
 
 
@@ -65,10 +67,20 @@ def test_versions_are_recorded_on_the_software_agents(monkeypatch, tmp_path, sta
         assert _versions(graph, agent) == [version]
         agents.add(agent)
     activity = next(graph.subjects(QUALIFIED, None))
-    associated = {graph.value(b, PROV_AGENT) for b in graph.objects(activity, QUALIFIED)}
-    assert agents <= associated
+    assert agents <= set(graph.objects(activity, WAS_ASSOCIATED_WITH))
     # nidm:NIDM_0000122 is not written; PyNIDM 5 reads schema:softwareVersion
     assert list(graph.subject_objects(NIDM_SOFTWARE_VERSION_0122)) == []
+
+
+def test_only_the_ants_agent_carries_the_analysis_software_role(monkeypatch, tmp_path, stats_files):
+    graph = _convert(monkeypatch, tmp_path, stats_files, "--ants-version", "2.5.4",
+                     "--software-version", "ANTsPy=0.6.1",
+                     "--software-version", "ants-nidm_bidsapp=0.2.3")
+    activity = next(graph.subjects(QUALIFIED, None))
+    with_role = [graph.value(b, PROV_AGENT) for b in graph.objects(activity, QUALIFIED)
+                 if (b, HAD_ROLE, NEURO_SOFT) in graph]
+    (ants_agent,) = _ants_agents(graph)
+    assert with_role == [ants_agent]
 
 
 def test_pynidm5_export_provenance_pattern_finds_the_versions(monkeypatch, tmp_path, stats_files):
