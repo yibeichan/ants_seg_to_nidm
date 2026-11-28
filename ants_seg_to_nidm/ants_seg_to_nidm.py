@@ -268,36 +268,80 @@ def select_acquisition(rows, acq_filenames, subjid):
     return sorted(set(chosen), key=str)
 
 
-#: nidm:softwareVersion (NIDM_0000122), the NIDM-Results term for the version
-#: of a software agent. Reused rather than minting an ants_ term: it is
-#: defined in the NIDM ontology PyNIDM already ships, and Constants.NIDM
-#: is the nidm: namespace in both PyNIDM lines.
-SOFTWARE_VERSION = Constants.NIDM["NIDM_0000122"]
-#: Name of the BIDS app recorded as the second software agent.
-APP_AGENT_TITLE = "ants-nidm_bidsapp"
+#: schema:softwareVersion, the predicate PyNIDM 5 itself writes and queries for
+#: the version of a prov:SoftwareAgent (nidm_schema.yaml software_version slot,
+#: sparql_get_export_provenance and experiment.utils.add_export_provenance),
+#: with rdfs:label as the agent's display name and schema:name as its software
+#: name (sparql_get_derivative_software). nidm:NIDM_0000122 (NIDM-Results
+#: softwareVersion) is not written: nothing in PyNIDM 5 reads it.
+SCHEMA = Namespace("http://schema.org/")
+SOFTWARE_VERSION = SCHEMA["softwareVersion"]
+SOFTWARE_NAME = SCHEMA["name"]
+RDFS_LABEL = URIRef("http://www.w3.org/2000/01/rdf-schema#label")
+#: Name of the agent that carries nidm:ANTS (the ANTs binaries).
+ANTS_AGENT_NAME = "ANTs"
 
 
-def _software_agent(nidmdoc, niiri, match, version):
+def clean_version(value, what):
+    """The version string to record, or None (with a warning) if there is none.
+
+    Surrounding whitespace is stripped. Empty strings, the "unknown"
+    placeholder ants-nidm writes to processing_summary.json, and strings with
+    a line break are not versions and are not recorded.
+    """
+    if value is None:
+        return None
+    version = str(value).strip()
+    if not version or version.lower() == "unknown" or "\n" in version or "\r" in version:
+        warnings.warn(f"Ignoring {what} {value!r}: not a version string; none is recorded")
+        return None
+    return version
+
+
+def parse_software_version(text):
+    """argparse type for NAME=VERSION: (name, version-or-None)."""
+    name, sep, version = text.partition("=")
+    name = name.strip()
+    if not sep or not name or "\n" in name or "\r" in name:
+        raise ValueError(f"expected NAME=VERSION, got {text!r}")
+    return name, version
+
+
+def _software_agent(nidmdoc, niiri, version, *, name=None, match=None):
     """The agent to describe, reusing one from the input NIDM only if it can.
 
-    ``match`` is a ``(predicate, object)`` that identifies the software. With
-    no ``version`` any matching agent is reused, as before. With one, an agent
-    is reused only if it already carries exactly that version: giving a
-    version to an agent written by an earlier run would claim that run used
-    this version, and a second version on one agent would contradict the first.
+    With no ``version`` any agent matching ``match`` (a predicate, object pair)
+    is reused, as before. With one, an agent is reused only if its software
+    name is ``name`` (when given) and it carries exactly that version, compared
+    as strings so plain and xsd:string literals agree: giving a version to an
+    agent written by an earlier run would claim that run used this version, and
+    a second version on one agent would contradict the first.
     """
-    candidates = list(nidmdoc.subjects(predicate=match[0], object=match[1]))
+    if match is not None:
+        candidates = list(nidmdoc.subjects(predicate=match[0], object=match[1]))
+    else:
+        candidates = [a for a in nidmdoc.subjects(RDF.type, Constants.PROV['SoftwareAgent'])
+                      if str(name) in {str(o) for o in nidmdoc.objects(a, SOFTWARE_NAME)}]
     if version is None:
         return candidates[0] if candidates else niiri[getUUID()]
-    literal = Literal(version, datatype=XSD.string)
     for agent in candidates:
-        if (agent, SOFTWARE_VERSION, literal) in nidmdoc:
+        if version in {str(o) for o in nidmdoc.objects(agent, SOFTWARE_VERSION)}:
             return agent
     return niiri[getUUID()]
 
 
+def _describe_software(nidmdoc, agent, name, version):
+    nidmdoc.add((agent,RDF.type,Constants.PROV['Agent']))
+    nidmdoc.add((agent,RDF.type,Constants.PROV['SoftwareAgent']))
+    nidmdoc.add((agent,RDFS_LABEL,Literal(name)))
+    nidmdoc.add((agent,SOFTWARE_NAME,Literal(name)))
+    # a reused agent may hold the same version as an xsd:string; don't add a second term
+    if version not in {str(o) for o in nidmdoc.objects(agent, SOFTWARE_VERSION)}:
+        nidmdoc.add((agent,SOFTWARE_VERSION,Literal(version)))
+
+
 def add_seg_data(nidmdoc,subjid,stats_entity_id, add_to_nidm=False, forceagent=False,
-                 acq_filename=None, ants_version=None, app_version=None):
+                 acq_filename=None, ants_version=None, software_versions=()):
     '''
     WIP: this function creates a NIDM file of brain volume data and if user supplied a NIDM-E file it will add brain volumes to the
     NIDM-E file for the matching subject ID
@@ -335,35 +379,37 @@ def add_seg_data(nidmdoc,subjid,stats_entity_id, add_to_nidm=False, forceagent=F
 
 
     #create software agent and associate with software activity
+    ants_version = clean_version(ants_version, "--ants-version")
     #search and see if a software agent exists for this software, if so use it, if not create it
     software_agent = _software_agent(
-        nidmdoc, niiri, (Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE, URIRef(Constants.ANTS)),
-        ants_version)
+        nidmdoc, niiri, ants_version,
+        match=(Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE, URIRef(Constants.ANTS)))
     nidmdoc.add((software_agent,RDF.type,Constants.PROV['Agent']))
-    neuro_soft=Namespace(Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE)
     nidmdoc.add((software_agent,Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE,URIRef(Constants.ANTS)))
     nidmdoc.add((software_agent,RDF.type,Constants.PROV["SoftwareAgent"]))
     if ants_version is not None:
-        nidmdoc.add((software_agent,SOFTWARE_VERSION,Literal(ants_version, datatype=XSD.string)))
+        _describe_software(nidmdoc, software_agent, ANTS_AGENT_NAME, ants_version)
+    nidmdoc.add((software_activity,RDFS_LABEL,Literal("ANTS segmentation statistics")))
+    nidmdoc.add((software_activity,Constants.PROV['wasAssociatedWith'],software_agent))
     association_bnode = BNode()
     nidmdoc.add((software_activity,Constants.PROV['qualifiedAssociation'],association_bnode))
     nidmdoc.add((association_bnode,RDF.type,Constants.PROV['Association']))
     nidmdoc.add((association_bnode,Constants.PROV['hadRole'],Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE))
     nidmdoc.add((association_bnode,Constants.PROV['agent'],software_agent))
 
-    # the BIDS app that ran ANTs, as its own software agent with its version
-    if app_version is not None:
-        app_agent = _software_agent(
-            nidmdoc, niiri, (Constants.DCT["title"], Literal(APP_AGENT_TITLE, datatype=XSD.string)),
-            app_version)
-        nidmdoc.add((app_agent,RDF.type,Constants.PROV['Agent']))
-        nidmdoc.add((app_agent,RDF.type,Constants.PROV['SoftwareAgent']))
-        nidmdoc.add((app_agent,Constants.DCT["title"],Literal(APP_AGENT_TITLE, datatype=XSD.string)))
-        nidmdoc.add((app_agent,SOFTWARE_VERSION,Literal(app_version, datatype=XSD.string)))
-        app_association = BNode()
-        nidmdoc.add((software_activity,Constants.PROV['qualifiedAssociation'],app_association))
-        nidmdoc.add((app_association,RDF.type,Constants.PROV['Association']))
-        nidmdoc.add((app_association,Constants.PROV['agent'],app_agent))
+    # every other software that took part, each as its own agent
+    for name, version in software_versions:
+        version = clean_version(version, f"--software-version {name}")
+        if version is None:
+            continue
+        agent = _software_agent(nidmdoc, niiri, version, name=name)
+        _describe_software(nidmdoc, agent, name, version)
+        extra_association = BNode()
+        nidmdoc.add((software_activity,Constants.PROV['qualifiedAssociation'],extra_association))
+        nidmdoc.add((extra_association,RDF.type,Constants.PROV['Association']))
+        nidmdoc.add((extra_association,Constants.PROV['hadRole'],Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE))
+        nidmdoc.add((extra_association,Constants.PROV['agent'],agent))
+        nidmdoc.add((software_activity,Constants.PROV['wasAssociatedWith'],agent))
 
     if not add_to_nidm:
 
@@ -493,13 +539,17 @@ def main():
                              'Without it the stats are linked only when the subject has a single '
                              'anatomical acquisition.')
     parser.add_argument('--ants-version', dest='ants_version', required=False, default=None,
-                        help='Version of ANTs (or ANTsPy) that computed the stats. Recorded as '
-                             'nidm:softwareVersion on the ANTs software agent. Nothing is recorded '
-                             'without it.')
-    parser.add_argument('--app-version', dest='app_version', required=False, default=None,
-                        help='Version of the BIDS app that ran ANTs. When given, the app is '
-                             'recorded as a second software agent (dct:title ants-nidm_bidsapp) '
-                             'carrying nidm:softwareVersion, associated with the stats activity.')
+                        help='Version of the ANTs binaries that computed the stats. Recorded as '
+                             'schema:softwareVersion on the ANTs software agent (labelled "ANTs"). '
+                             'Surrounding whitespace is stripped; an empty value, "unknown" or a '
+                             'value with a line break is ignored with a warning. Nothing is '
+                             'recorded without a usable version.')
+    parser.add_argument('--software-version', dest='software_versions', action='append',
+                        type=parse_software_version, default=[], metavar='NAME=VERSION',
+                        help='Repeatable. Records NAME (e.g. ANTsPy, FireANTs, ants-nidm_bidsapp) '
+                             'as its own software agent (rdfs:label and schema:name NAME) with '
+                             'schema:softwareVersion VERSION, associated with the stats activity. '
+                             'The same VERSION rules as --ants-version apply.')
     args = parser.parse_args()
     if args.acq_filename and not args.nidm_file:
         parser.error("-acq_filename requires -n/--nidm")
@@ -612,7 +662,7 @@ def main():
 
         # add seg data to new NIDM file
         add_seg_data(nidmdoc=nidmdoc,subjid=args.subjid,stats_entity_id=e.identifier,
-                     ants_version=args.ants_version, app_version=args.app_version)
+                     ants_version=args.ants_version, software_versions=args.software_versions)
 
         #serialize NIDM file
         print("Writing NIDM file...")
@@ -645,7 +695,7 @@ def main():
             add_seg_data(nidmdoc=nidmdoc,subjid=args.subjid,stats_entity_id=e.identifier,
                          add_to_nidm=True, forceagent=args.forcenidm is not False,
                          acq_filename=args.acq_filename,
-                         ants_version=args.ants_version, app_version=args.app_version)
+                         ants_version=args.ants_version, software_versions=args.software_versions)
         except SubjectLookupError as err:
             print("ERROR: %s" % err, file=sys.stderr)
             sys.exit(1)

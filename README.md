@@ -33,14 +33,25 @@ describes the mask volume. Read `BVOL` from those outputs as a label sum.
 
 ## Software versions
 
-`--ants-version` and `--app-version` record which software produced the
-stats. The ANTs software agent (`nidm:NIDM_0000122` `nidm:softwareVersion`, an
-`xsd:string`) carries the ANTs version; `--app-version` adds a second
-`prov:SoftwareAgent` (`dct:title "ants-nidm_bidsapp"`) with its own version,
-associated with the same stats activity. Without an option nothing is written
-for it.
+`--ants-version` and `--software-version NAME=VERSION` (repeatable) record
+which software produced the stats. Each software is a `prov:SoftwareAgent`
+with `rdfs:label` and `schema:name` (the name) and `schema:softwareVersion`
+(the version, an `xsd:string`), the pattern PyNIDM 5 writes and queries, and
+is associated with the stats activity (`prov:qualifiedAssociation` and
+`prov:wasAssociatedWith`). `--ants-version` goes on the existing `nidm:ANTS`
+agent, named "ANTs", and is meant for the version of the ANTs binaries. Every
+`--software-version` is an agent of its own, for example `ANTsPy=0.6.1`,
+`FireANTs=1.5.0` or `ants-nidm_bidsapp=0.2.3`. `nidm:NIDM_0000122` is not
+written. The generic option avoids one flag per package.
 
-An ANTs or app agent already in the input NIDM is reused only when it carries
-exactly the version given (or, with no version given, as before). Otherwise a
-new agent is written, so the version of an earlier run is never changed and an
-agent never carries two versions.
+A version is stripped of surrounding whitespace. An empty value, `unknown` and
+a value with a line break are ignored with a warning. Without a usable version
+nothing is written for that software, and the activity has no start time
+(none is known).
+
+An agent already in the input NIDM is reused only when it carries exactly the
+version given, compared as strings (so plain and `xsd:string` literals agree),
+and, for `--software-version`, has the same `schema:name`. Otherwise a new
+agent is written, so the version of an earlier run is never changed and an
+agent never carries two versions. With no version given, an existing ANTs
+agent is reused as before.
