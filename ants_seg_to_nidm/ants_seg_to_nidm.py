@@ -268,15 +268,26 @@ def select_acquisition(rows, acq_filenames, subjid):
     return sorted(set(chosen), key=str)
 
 
-#: schema:softwareVersion, the predicate PyNIDM 5 itself writes and queries for
-#: the version of a prov:SoftwareAgent (nidm_schema.yaml software_version slot,
-#: sparql_get_export_provenance and experiment.utils.add_export_provenance),
-#: with rdfs:label as the agent's display name and schema:name as its software
-#: name (sparql_get_derivative_software). nidm:NIDM_0000122 (NIDM-Results
-#: softwareVersion) is not written: nothing in PyNIDM 5 reads it.
-SCHEMA = Namespace("http://schema.org/")
+#: schema:softwareVersion, the predicate PyNIDM 5 uses for the version of a
+#: prov:SoftwareAgent (nidm_schema.yaml software_version slot,
+#: sparql_get_export_provenance, experiment.utils.add_export_provenance), with
+#: rdfs:label as the agent's display name and schema:name as its software name
+#: (sparql_get_derivative_software). The namespace is https://schema.org/, which
+#: PyNIDM 5's writer uses for its own agents in the input NIDM (nidm_schema.yaml
+#: still declares http://schema.org/). Names and versions written by earlier
+#: runs under http://schema.org/ are still read when deciding on reuse.
+#: nidm:NIDM_0000122 (NIDM-Results softwareVersion) is not written: nothing in
+#: PyNIDM 5 reads it.
+SCHEMA = Namespace("https://schema.org/")
 SOFTWARE_VERSION = SCHEMA["softwareVersion"]
 SOFTWARE_NAME = SCHEMA["name"]
+_HTTP_SCHEMA = Namespace("http://schema.org/")
+_SOFTWARE_VERSION_READ = (SOFTWARE_VERSION, _HTTP_SCHEMA["softwareVersion"])
+_SOFTWARE_NAME_READ = (SOFTWARE_NAME, _HTTP_SCHEMA["name"])
+
+
+def _strings(nidmdoc, subject, predicates):
+    return {str(o) for p in predicates for o in nidmdoc.objects(subject, p)}
 RDFS_LABEL = URIRef("http://www.w3.org/2000/01/rdf-schema#label")
 #: Name of the agent that carries nidm:ANTS (the ANTs binaries).
 ANTS_AGENT_NAME = "ANTs"
@@ -310,22 +321,22 @@ def parse_software_version(text):
 def _software_agent(nidmdoc, niiri, version, *, name=None, match=None):
     """The agent to describe, reusing one from the input NIDM only if it can.
 
-    With no ``version`` any agent matching ``match`` (a predicate, object pair)
-    is reused, as before. With one, an agent is reused only if its software
-    name is ``name`` (when given) and it carries exactly that version, compared
-    as strings so plain and xsd:string literals agree: giving a version to an
-    agent written by an earlier run would claim that run used this version, and
-    a second version on one agent would contradict the first.
+    Candidates are the agents matching ``match`` (a predicate, object pair) or,
+    without it, the software agents whose schema:name is ``name``. One is
+    reused only if its versions are exactly the ones this run records: none
+    when ``version`` is None, otherwise that one version, compared as strings
+    so plain and xsd:string literals agree. Reusing an agent that carries
+    another version would claim this run used that version, and a second
+    version on one agent would contradict the first.
     """
     if match is not None:
-        candidates = list(nidmdoc.subjects(predicate=match[0], object=match[1]))
+        candidates = set(nidmdoc.subjects(predicate=match[0], object=match[1]))
     else:
-        candidates = [a for a in nidmdoc.subjects(RDF.type, Constants.PROV['SoftwareAgent'])
-                      if str(name) in {str(o) for o in nidmdoc.objects(a, SOFTWARE_NAME)}]
-    if version is None:
-        return candidates[0] if candidates else niiri[getUUID()]
-    for agent in candidates:
-        if version in {str(o) for o in nidmdoc.objects(agent, SOFTWARE_VERSION)}:
+        candidates = {a for a in nidmdoc.subjects(RDF.type, Constants.PROV['SoftwareAgent'])
+                      if str(name) in _strings(nidmdoc, a, _SOFTWARE_NAME_READ)}
+    wanted = set() if version is None else {version}
+    for agent in sorted(candidates, key=str):
+        if _strings(nidmdoc, agent, _SOFTWARE_VERSION_READ) == wanted:
             return agent
     return niiri[getUUID()]
 

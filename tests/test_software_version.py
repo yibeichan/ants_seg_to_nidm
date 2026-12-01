@@ -12,8 +12,9 @@ from rdflib import Graph, Literal, RDF, URIRef, XSD
 from ants_seg_to_nidm._pynidm import Constants
 from conftest import run_main
 
-SOFTWARE_VERSION = URIRef("http://schema.org/softwareVersion")
-SCHEMA_NAME = URIRef("http://schema.org/name")
+SOFTWARE_VERSION = URIRef("https://schema.org/softwareVersion")
+SCHEMA_NAME = URIRef("https://schema.org/name")
+HTTP_SCHEMA = "http://schema.org/"
 RDFS_LABEL = URIRef("http://www.w3.org/2000/01/rdf-schema#label")
 ANTS = URIRef(Constants.ANTS)
 NEURO_SOFT = URIRef(str(Constants.NIDM_NEUROIMAGING_ANALYSIS_SOFTWARE))
@@ -91,7 +92,7 @@ def test_pynidm5_export_provenance_pattern_finds_the_versions(monkeypatch, tmp_p
     rows = graph.query("""
         PREFIX prov: <http://www.w3.org/ns/prov#>
         PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-        PREFIX schema: <http://schema.org/>
+        PREFIX schema: <https://schema.org/>
         SELECT ?label ?software ?version WHERE {
           ?entity prov:wasGeneratedBy ?activity .
           ?activity prov:wasAssociatedWith ?agent ; rdfs:label ?label .
@@ -102,7 +103,7 @@ def test_pynidm5_export_provenance_pattern_finds_the_versions(monkeypatch, tmp_p
         ("ANTs", "2.5.4"), ("FireANTs", "1.5.0")}
     derivative = graph.query("""
         PREFIX prov: <http://www.w3.org/ns/prov#>
-        PREFIX schema: <http://schema.org/>
+        PREFIX schema: <https://schema.org/>
         SELECT ?software ?version WHERE {
           ?act prov:qualifiedAssociation ?assoc . ?assoc prov:agent ?agent .
           ?agent rdf:type prov:SoftwareAgent ; schema:name ?software .
@@ -148,18 +149,20 @@ def test_a_malformed_software_version_is_a_usage_error(monkeypatch, tmp_path, st
     assert code == 2
 
 
-def _input_with_agents(tmp_path, version, plain=False):
+def _input_with_agents(tmp_path, version, plain=False, schema=None):
     graph = Graph()
     ants = URIRef("http://iri.nidash.org/old-ants-agent")
     app = URIRef("http://iri.nidash.org/old-app-agent")
     graph.add((ants, RDF.type, SOFTWARE_AGENT))
     graph.add((ants, NEURO_SOFT, ANTS))
     graph.add((app, RDF.type, SOFTWARE_AGENT))
-    graph.add((app, SCHEMA_NAME, Literal("ants-nidm_bidsapp")))
+    name_p, version_p = ((SCHEMA_NAME, SOFTWARE_VERSION) if schema is None else
+                         (URIRef(schema + "name"), URIRef(schema + "softwareVersion")))
+    graph.add((app, name_p, Literal("ants-nidm_bidsapp")))
     if version:
         literal = Literal(version) if plain else Literal(version, datatype=XSD.string)
-        graph.add((ants, SOFTWARE_VERSION, literal))
-        graph.add((app, SOFTWARE_VERSION, literal))
+        graph.add((ants, version_p, literal))
+        graph.add((app, version_p, literal))
     path = tmp_path / "input.ttl"
     graph.serialize(destination=str(path), format="turtle")
     return path, ants, app
@@ -199,3 +202,39 @@ def test_an_unversioned_existing_agent_is_left_unversioned(monkeypatch, tmp_path
     (new_ants,) = [a for a in _ants_agents(graph) if a != old_ants]
     assert _versions(graph, new_ants) == ["2.5.4"]
     assert [a for a in _agents_named(graph, "ants-nidm_bidsapp") if a != old_app]
+
+
+def test_nothing_is_written_under_http_schema(monkeypatch, tmp_path, stats_files):
+    graph = _convert(monkeypatch, tmp_path, stats_files, "--ants-version", "2.5.4",
+                     "--software-version", "FireANTs=1.5.0")
+    assert not [t for t in graph if any(str(x).startswith(HTTP_SCHEMA) for x in t)]
+
+
+@pytest.mark.parametrize("schema", [None, HTTP_SCHEMA])
+def test_an_unknown_ants_version_does_not_reuse_a_versioned_agent(
+        monkeypatch, tmp_path, stats_files, schema):
+    # without --ants-version the run must not be attributed to the 2.3.1 agent
+    # an earlier run wrote
+    nidm_in, old_ants, _ = _input_with_agents(tmp_path, "2.3.1", schema=schema)
+    graph = _convert(monkeypatch, tmp_path, stats_files, nidm_in=nidm_in)
+    (new_ants,) = [a for a in _ants_agents(graph) if a != old_ants]
+    assert _versions(graph, new_ants) == []
+    assert not list(graph.subjects(WAS_ASSOCIATED_WITH, old_ants))
+    assert not list(graph.subjects(PROV_AGENT, old_ants))
+
+
+def test_an_unknown_ants_version_reuses_an_unversioned_agent(monkeypatch, tmp_path, stats_files):
+    nidm_in, old_ants, _ = _input_with_agents(tmp_path, None)
+    graph = _convert(monkeypatch, tmp_path, stats_files, nidm_in=nidm_in)
+    assert _ants_agents(graph) == [old_ants]
+    assert _versions(graph, old_ants) == []
+
+
+def test_agents_written_under_http_schema_are_reused_for_the_same_version(
+        monkeypatch, tmp_path, stats_files):
+    nidm_in, old_ants, old_app = _input_with_agents(tmp_path, "0.6.1", schema=HTTP_SCHEMA)
+    graph = _convert(monkeypatch, tmp_path, stats_files, "--ants-version", "0.6.1",
+                     "--software-version", "ants-nidm_bidsapp=0.6.1", nidm_in=nidm_in)
+    assert _ants_agents(graph) == [old_ants]
+    assert _agents_named(graph, "ants-nidm_bidsapp") == [old_app]
+    assert _versions(graph, old_ants) == ["0.6.1"]
