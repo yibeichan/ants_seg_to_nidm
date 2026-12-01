@@ -533,11 +533,15 @@ def main():
                              'accepts the FreeSurfer aseg.stats structure ids, the subcortical ids of '
                              'the OASIS-30 template label map ants-nidm --method quick uses, and the '
                              'cortical parcels 1002-1035/2002-2035 except 1004/2004. Of the accepted '
-                             'aseg.stats ids, 8, 77-82 and 251-255 have no data elements and still fail. '
+                             'aseg.stats ids, 8, 77-82 and 251-255 have no data elements and still fail; '
+                             'with a SurfaceAreaInMillimetersSquared column (ANTs '
+                             'LabelGeometryMeasures output) 31, 47, 63 and 72 also fail, having no '
+                             'surface-area data elements. '
                              '"neuromorphometrics" accepts the 37 subcortical ids of the OASIS-TRT-20 '
                              'DKT31_CMA atlases (ants-nidm --method fusion), which follow the '
                              'Neuromorphometrics numbering, and the same cortical parcels (numbered '
-                             'alike in both, named from the FreeSurfer table). Any other id is an error '
+                             'alike in both, named from the FreeSurfer table); with a surface-area column, '
+                             '15 also fails there. Any other id is an error '
                              'under either protocol, also with --collect-missing. The two share a '
                              'numeric range and disagree about what each number means.')
     parser.add_argument('-acq_filename', '--acq_filename', dest='acq_filename', nargs='+',

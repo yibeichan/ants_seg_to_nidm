@@ -264,3 +264,19 @@ def test_neuromorphometrics_refusal_offers_the_default_only_for_ids_quick_emits(
             "--label-protocol neuromorphometrics.") in message
     assert "8, 77, 251 are FreeSurfer aseg.stats ids that neither ants-nidm method emits." in message
     assert "999 are accepted under neither protocol" in message
+
+
+@pytest.mark.parametrize("protocol, label_id", [
+    (FREESURFER, 31), (FREESURFER, 47), (FREESURFER, 63), (FREESURFER, 72),
+    (NEUROMORPHOMETRICS, 15)])
+def test_ids_without_surface_area_data_elements_fail_only_with_an_area_column(
+        tmp_path, protocol, label_id):
+    """The ids --label-protocol's help names as failing once a
+    SurfaceAreaInMillimetersSquared column is present: they convert without it."""
+    labelstats, brainvols = _write_stats(tmp_path, [label_id])
+    read_ants_stats(labelstats, brainvols, IMAGE, label_protocol=protocol)
+
+    labelstats.write_text("Label,VolumeInVoxels,SurfaceAreaInMillimetersSquared\n"
+                          f"{label_id},100,50\n")
+    with pytest.raises(Exception, match="SurfaceAreaInMillimetersSquared"):
+        read_ants_stats(labelstats, brainvols, IMAGE, label_protocol=protocol)
