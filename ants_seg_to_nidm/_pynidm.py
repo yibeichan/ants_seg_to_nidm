@@ -19,9 +19,7 @@ import importlib.util
 if importlib.util.find_spec("nidm.linkml") is not None:
     from nidm.linkml.core import constants as _constants
     from nidm.linkml.core import namespaces as _namespaces
-    from nidm.linkml.core.constants import DD
     from nidm.linkml.experiment.core import getUUID
-    from nidm.linkml.experiment.utils import DD_to_nidm, tupleKeysToSimpleKeys
 
     class _Constants:
         """Attribute lookup over nidm.linkml.core's constants and namespaces,
@@ -38,9 +36,7 @@ if importlib.util.find_spec("nidm.linkml") is not None:
     PYNIDM_MAJOR = 5
 else:
     from nidm.core import Constants
-    from nidm.core.Constants import DD
     from nidm.experiment.Core import getUUID
-    from nidm.experiment.Utils import DD_to_nidm, tupleKeysToSimpleKeys
 
     NIDM_SUBJECTID_URI = str(Constants.NIDM_SUBJECTID.uri)
     PYNIDM_MAJOR = 4
@@ -49,11 +45,8 @@ NIDM_SUBJECTID_LOCALPART = NIDM_SUBJECTID_URI.rsplit("/", 1)[-1].rsplit("#", 1)[
 
 __all__ = [
     "Constants",
-    "DD",
-    "DD_to_nidm",
     "NIDM_SUBJECTID_LOCALPART",
     "NIDM_SUBJECTID_URI",
     "PYNIDM_MAJOR",
     "getUUID",
-    "tupleKeysToSimpleKeys",
 ]

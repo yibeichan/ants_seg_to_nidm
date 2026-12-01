@@ -42,6 +42,7 @@ from prov.model import Namespace as provNamespace
 
 # standard library
 from pickle import dumps
+import argparse
 import os
 import sys
 from os.path import join,dirname
@@ -314,7 +315,8 @@ def parse_software_version(text):
     name, sep, version = text.partition("=")
     name = name.strip()
     if not sep or not name or "\n" in name or "\r" in name:
-        raise ValueError(f"expected NAME=VERSION, got {text!r}")
+        # ArgumentTypeError, not ValueError: argparse shows its message as is
+        raise argparse.ArgumentTypeError(f"expected NAME=VERSION, got {text!r}")
     return name, version
 
 

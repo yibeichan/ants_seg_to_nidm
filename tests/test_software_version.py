@@ -142,11 +142,12 @@ def test_surrounding_whitespace_is_stripped(monkeypatch, tmp_path, stats_files):
     assert sorted(str(o) for o in graph.objects(None, SOFTWARE_VERSION)) == ["0.6.1", "2.5.4"]
 
 
-def test_a_malformed_software_version_is_a_usage_error(monkeypatch, tmp_path, stats_files):
+def test_a_malformed_software_version_is_a_usage_error(monkeypatch, tmp_path, stats_files, capsys):
     code = run_main(monkeypatch, ["-f", stats_files, "-subjid", "sub-1",
                                   "-o", str(tmp_path / "o" / "n.ttl"),
                                   "--software-version", "ANTsPy"])
     assert code == 2
+    assert "expected NAME=VERSION, got 'ANTsPy'" in capsys.readouterr().err
 
 
 def _input_with_agents(tmp_path, version, plain=False, schema=None):

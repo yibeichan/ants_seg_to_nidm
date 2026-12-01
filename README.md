@@ -68,4 +68,6 @@ exactly the one given, or none when no version is given, compared as strings
 has the same `schema:name`. Names and versions under `http://schema.org/`, as
 written by earlier releases, count too. Otherwise a new agent is written, so
 the version of an earlier run is never changed or claimed for this run, and an
-agent never carries two versions.
+agent never carries two versions. A reused agent from an earlier release
+gets the `https://schema.org/` name and version added beside its
+`http://schema.org/` ones, with the same values, so queries on either find it.
